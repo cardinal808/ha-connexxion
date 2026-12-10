@@ -82,3 +82,36 @@ def test_wants_live(trips) -> None:
     assert wants_live(ride, at(12, 13, 5))
     assert wants_live(ride, at(12, 15, 0))
     assert not wants_live(ride, at(12, 15, 1))
+
+
+def test_placeholder_times() -> None:
+    """The API's 0001-01-01 placeholder means "no time", not year 1."""
+    placeholder = "0001-01-01T00:00:00"
+    trip = {
+        "tripId": 1100,
+        "tripBusinessDay": "2026-11-12T00:00:00",
+        "pickupTime": placeholder,
+        "deliveryTime": placeholder,
+        "tripStatus": "accept",
+    }
+    ride = parse_trips([trip])[0]
+    assert ride.date == date(2026, 11, 12)
+    assert ride.pickup is None
+    assert ride.arrival is None
+    assert not wants_live(ride, at(12, 14, 0))
+    assert next_interval([ride], at(12, 14, 0)) > timedelta(0)
+
+    # A placeholder business day falls back to the pickup date.
+    trip = {**trip, "tripBusinessDay": placeholder, "pickupTime": "2026-11-12T14:05:00"}
+    assert parse_trips([trip])[0].date == date(2026, 11, 12)
+
+    # A placeholder arrival must not break the live window either.
+    trip = {**trip, "deliveryTime": placeholder}
+    ride = parse_trips([trip])[0]
+    assert ride.arrival is None
+    assert wants_live(ride, at(12, 13, 30))
+
+    live = {"estimatedPickupTime": placeholder, "estimatedDeliveryTime": placeholder,
+            "vehicleLocation": {"lastGPSTimeStamp": placeholder}}
+    apply_live(ride, live)
+    assert ride.live_pickup is None and ride.vehicle_updated is None

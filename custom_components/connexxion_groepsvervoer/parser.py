@@ -18,12 +18,21 @@ from .const import (
 DAYS = ["Maandag", "Dinsdag", "Woensdag", "Donderdag", "Vrijdag", "Zaterdag", "Zondag"]
 
 
+# The API sends .NET's DateTime.MinValue ("0001-01-01T00:00:00") when a
+# time is not known yet; anything before this year counts as "no time".
+MIN_VALID_YEAR = 2000
+
+
+def _valid(value: datetime) -> datetime | None:
+    return value if value.year >= MIN_VALID_YEAR else None
+
+
 def parse_local(value: str | None) -> datetime | None:
     """API time (local, no zone) -> aware datetime."""
     if not value:
         return None
     try:
-        return datetime.fromisoformat(value[:19]).replace(tzinfo=PORTAL_TZ)
+        return _valid(datetime.fromisoformat(value[:19]).replace(tzinfo=PORTAL_TZ))
     except ValueError:
         return None
 
@@ -36,7 +45,7 @@ def parse_any(value: str | None) -> datetime | None:
         parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError:
         return parse_local(value)
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=PORTAL_TZ)
+    return _valid(parsed if parsed.tzinfo else parsed.replace(tzinfo=PORTAL_TZ))
 
 
 def _hm(value: datetime | None) -> str | None:
@@ -128,6 +137,8 @@ def parse_trips(trips: list[dict[str, Any]]) -> list[Ride]:
         try:
             day = date.fromisoformat(raw_day)
         except ValueError:
+            day = None
+        if day is None or day.year < MIN_VALID_YEAR:
             if pickup is None:
                 continue
             day = pickup.date()
